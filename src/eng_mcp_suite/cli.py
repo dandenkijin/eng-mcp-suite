@@ -11,7 +11,11 @@ from rich.panel import Panel
 from rich.table import Table
 
 from eng_mcp_suite import __version__
-from eng_mcp_suite.installer import generate_claude_desktop_config, install_entry
+from eng_mcp_suite.installer import (
+    generate_claude_desktop_config,
+    generate_pi_agent_config,
+    install_entry,
+)
 from eng_mcp_suite.manifest import WORKFLOWS, load_manifest
 from eng_mcp_suite.private_manifest import (
     DEFAULT_PRIVATE_PATH,
@@ -25,6 +29,33 @@ app = typer.Typer(
     add_completion=False,
 )
 console = Console()
+
+
+# Known MCP client config paths for auto-detection
+_KNOWN_CLIENT_PATHS: dict[str, str] = {
+    "pi-agent": str(Path.home() / ".pi" / "agent" / "mcp.json"),
+    "claude-desktop-macos": str(
+        Path.home() / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+    ),
+    "claude-desktop-linux": str(
+        Path.home() / ".config" / "claude" / "claude_desktop_config.json"
+    ),
+}
+
+
+def _detect_client(output: Path | None) -> str:
+    """Auto-detect the MCP client from the output file path.
+
+    Returns ``"pi-agent"`` when the path matches a known pi-agent config
+    location, otherwise ``"claude-desktop"``.
+    """
+    if output is None:
+        return "claude-desktop"
+    out = str(output.resolve())
+    for client, path in _KNOWN_CLIENT_PATHS.items():
+        if out == path:
+            return "pi-agent" if client == "pi-agent" else "claude-desktop"
+    return "claude-desktop"
 
 
 STATUS_STYLE = {
@@ -185,12 +216,18 @@ def config(
     output: Annotated[Path | None, typer.Option("--out", "-o", help="Write to file instead of stdout")] = None,
     include_private: Annotated[bool, typer.Option("--include-private", help=f"Also include entries from {DEFAULT_PRIVATE_PATH}")] = False,
     private_manifest: Annotated[Path | None, typer.Option(help="Override path to the private manifest file")] = None,
+    client: Annotated[str | None, typer.Option("--client", "-c", help="MCP client format: claude-desktop (default), pi-agent. Auto-detected from --out path when omitted.")] = None,
 ) -> None:
-    """Generate a Claude Desktop mcpServers config snippet for the chosen MCPs.
+    """Generate an MCP config snippet for the chosen MCPs.
 
-    Output goes to stdout by default, or --out path for a file. Merge into
-    your existing ~/Library/Application Support/Claude/claude_desktop_config.json
-    or ~/.config/claude/claude_desktop_config.json.
+    Output goes to stdout by default, or --out path for a file.
+
+    Supported clients:
+    - claude-desktop: Claude Desktop mcpServers format (default)
+    - pi-agent: pi-mcp-extension format with transport field
+
+    When --client is omitted and --out is given, the client is auto-detected
+    from the output path (e.g. ~/.pi/agent/mcp.json -> pi-agent).
     """
     mf = load_merged_manifest(include_private=include_private, private_path=private_manifest)
 
@@ -206,12 +243,18 @@ def config(
     if public_only:
         entries = [e for e in entries if e.status == "public"]
 
-    snippet = generate_claude_desktop_config(entries)
+    resolved_client = client or _detect_client(output)
+
+    if resolved_client == "pi-agent":
+        snippet = generate_pi_agent_config(entries)
+    else:
+        snippet = generate_claude_desktop_config(entries)
+
     text = json.dumps(snippet, indent=2)
 
     if output:
         output.write_text(text + "\n")
-        console.print(f"[green]Wrote {len(entries)} MCP entries to[/green] {output}")
+        console.print(f"[green]Wrote {len(entries)} MCP entries ({resolved_client}) to[/green] {output}")
     else:
         console.print(text)
 

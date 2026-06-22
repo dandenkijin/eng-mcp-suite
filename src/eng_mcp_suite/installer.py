@@ -127,3 +127,33 @@ def generate_claude_desktop_config(entries: list[MCPEntry]) -> dict:
                 "comment": e.install.install_notes or "see repo README",
             }
     return {"mcpServers": servers}
+
+
+def generate_pi_agent_config(entries: list[MCPEntry]) -> dict:
+    """Generate a pi-agent `mcpServers` config snippet for the given MCPs.
+
+    Uses the pi-mcp-extension format with explicit ``transport`` field:
+    ``"stdio"`` for locally-installed servers, ``"streamable-http"`` for
+    remote servers.  Users merge this into ``~/.pi/agent/mcp.json`` or
+    ``.pi/mcp.json``.
+    """
+    servers = {}
+    for e in entries:
+        if e.install.method in ("pip", "pipx", "git"):
+            servers[e.server_name] = {
+                "transport": "stdio",
+                "command": e.server_name,
+            }
+        elif e.install.method == "npm":
+            servers[e.server_name] = {
+                "transport": "stdio",
+                "command": "npx",
+                "args": ["-y", e.install.package],
+            }
+        else:
+            servers[e.server_name] = {
+                "transport": "stdio",
+                "command": "<configure-manually>",
+                "comment": e.install.install_notes or "see repo README",
+            }
+    return {"mcpServers": servers}
