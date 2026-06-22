@@ -10,3 +10,8 @@ build/
 .ruff_cache/
 .env
 .env.local
+
+# Local AI agent config
+.pi/
+.trellis/
+AGENTS.md
